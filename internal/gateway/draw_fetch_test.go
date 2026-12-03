@@ -260,3 +260,29 @@ func TestVendorImageURLAtPrivateAddressNotFetched(t *testing.T) {
 		t.Fatalf("the vendor's own file: %+v", a.Data[0])
 	}
 }
+
+// Codex's built-in image tool asks for no response_format, but it reads
+// only data[].b64_json: an image a vendor answers with only a URL is
+// fetched and inlined for it, as one that asked for b64_json is.
+func TestImageByURLIsFetchedForCodex(t *testing.T) {
+	big := bigPNG()
+	s, px := relayed(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"created":1,"data":[{"url":"http://files.test/codex.png"}]}`)
+	})
+	px.files["/codex.png"] = big
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/v1/images/generations", strings.NewReader(`{"model":"relay/gpt-image-2.5-sunburst","prompt":"a magpie"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "codex_cli_rs/0.169.1")
+	req.Header.Set("Authorization", "Bearer magpie-codex")
+	s.Handler().ServeHTTP(rec, req)
+	var a fetchedAnswer
+	json.Unmarshal(rec.Body.Bytes(), &a)
+	if rec.Code != 200 || len(a.Data) != 1 || a.Data[0].B64 == "" || a.Data[0].URL != "" {
+		t.Fatalf("codex's image: %d %.300s", rec.Code, rec.Body.String())
+	}
+	if got, _ := base64.StdEncoding.DecodeString(a.Data[0].B64); !bytes.Equal(got, big) {
+		t.Fatalf("codex got %d bytes, want the vendor's %d", len(got), len(big))
+	}
+}
