@@ -132,6 +132,24 @@ func TestWorkBuddyMakesVideos(t *testing.T) {
 		t.Fatalf("frame's extra_parameters %v", extra)
 	}
 
+	// reference images go as top-level reference_images in the client's
+	// {image_url} shape, with no first frame beside them (#8851)
+	code, _, raw, _ = request(t, s, http.MethodPost, "/v1/videos", "application/json", `{"model":"workbuddy/minimax-video-h3","prompt":"show both objects","reference_images":["`+png+`","`+png+`"]}`)
+	if code != 200 {
+		t.Fatalf("reference images: %d %s", code, raw)
+	}
+	body, _ = st.got("/v1/videos/generations")
+	refs, _ := body["reference_images"].([]any)
+	if len(refs) != 2 {
+		t.Fatalf("reference_images sent %v", body)
+	}
+	if first, _ := refs[0].(map[string]any); first["image_url"] != png {
+		t.Fatalf("reference_images[0] %v", refs[0])
+	}
+	if _, ok := body["image_url"]; ok {
+		t.Fatalf("reference images sent with a first frame: %v", body)
+	}
+
 	// a failed task says why
 	failed := strings.TrimSuffix(videoID(p, wbVendorID("kling-video-v3", "vt-2"), time.Now()), "."+signer(p)) + "." + keyMark(p)
 	code, obj, raw, _ = request(t, s, http.MethodGet, "/v1/videos/"+failed, "", "")
@@ -159,6 +177,7 @@ func TestWorkBuddyVideoRefusals(t *testing.T) {
 		{`{"model":"workbuddy/kling-video-v3","prompt":"x","input_reference":"` + png + `","aspect_ratio":"9:16"}`, "no aspect_ratio with a frame"},
 		{`{"model":"workbuddy/kling-video-v3","prompt":"x","last_frame":"` + png + `"}`, "only with the first"},
 		{`{"model":"workbuddy/kling-video-v3","prompt":"x","reference_images":["` + png + `"]}`, "no reference images"},
+		{`{"model":"workbuddy/minimax-video-h3","prompt":"x","reference_images":["` + png + `","` + png + `","` + png + `","` + png + `","` + png + `","` + png + `","` + png + `","` + png + `","` + png + `","` + png + `"]}`, "at most 9 reference images"},
 		{`{"model":"workbuddy/minimax-video-h3","prompt":"x","enable_audio":false}`, "always makes its videos with sound"},
 		{`{"model":"workbuddy/minimax-video-h3","prompt":"` + strings.Repeat("长", 2001) + `"}`, "at most 2000 characters"},
 		{`{"model":"workbuddy/hy3","prompt":"x"}`, "kling-video-v3, minimax-video-h3"},
