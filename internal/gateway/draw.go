@@ -739,7 +739,12 @@ type drawing struct {
 	Complexity string
 	// Want is the response_format the caller asked for: with "b64_json"
 	// an image a vendor gave only a URL for is fetched (inline)
-	Want   string
+	Want string
+	// Inline is whether the caller needs the image itself though it asked
+	// for no response_format: Codex's built-in image tool reads only
+	// data[].b64_json, so a URL a vendor answers with is fetched and
+	// inlined for it as one asked for b64_json is
+	Inline bool
 	N      int
 	Images []picture // to edit, or draw from
 	Mask   *picture
@@ -852,6 +857,13 @@ func (s *Server) imagesWithDefaultFormat(edit bool, format string) http.HandlerF
 			return
 		}
 		who := callerOf(r)
+		// Codex's built-in image tool reads only data[].b64_json,
+		// whatever it asked for: an image a vendor answers with only a URL
+		// is fetched and inlined for it, as one that asked for
+		// b64_json is (the fetch below)
+		if codexRuns(r) {
+			d.Inline = true
+		}
 		call := Call{Time: start, From: provider.Chat, Agent: who.agent, Via: who.via, Model: d.Model, headers: headerLogOf(r.Context())}
 		usage.Saw(agentOf(r))
 		// every fail is before any provider is asked: magpie's own refusal
@@ -1034,7 +1046,7 @@ func (s *Server) imagesWithDefaultFormat(edit bool, format string) http.HandlerF
 		// dropped: it is drawn, and paid for.
 		data := make([]map[string]any, 0, len(out.Images))
 		for _, im := range out.Images {
-			if im.URL != "" && inline(d.Want) {
+			if im.URL != "" && (inline(d.Want) || d.Inline) {
 				if b, mt, err := FetchImage(p.Via(provider.WithModel(r.Context(), p.ID, model)), vendorClient(p), im.URL); err == nil {
 					im = picture{Mime: mt, Data: b}
 				} else if s.debug {
